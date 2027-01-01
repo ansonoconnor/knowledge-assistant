@@ -11,9 +11,7 @@ cd "$REPOSITORY_ROOT"
 
 if command -v docker >/dev/null 2>&1; then
   DOCKER_COMMAND="docker"
-elif [
-  -x "/Applications/Docker.app/Contents/Resources/bin/docker"
-]; then
+elif [ -x "/Applications/Docker.app/Contents/Resources/bin/docker" ]; then
   DOCKER_COMMAND="/Applications/Docker.app/Contents/Resources/bin/docker"
 else
   echo "Docker CLI is required"
@@ -70,6 +68,13 @@ apply_sql_file \
 
 apply_sql_file \
   database/migrations/003_make_pdf_ingestion_recoverable.sql
+
+echo "Seeding populated pre-versioning upgrade fixtures"
+apply_sql_file \
+  tests/integration/fixtures/versioning_before_migration.sql
+
+apply_sql_file \
+  database/migrations/004_make_knowledge_versions_authoritative.sql
 
 set -a
 eval "$(supabase status -o env 2>/dev/null)"

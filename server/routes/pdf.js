@@ -158,11 +158,12 @@ router.post(
           .update(dataBuffer)
           .digest("hex");
 
+      // Pass an exact-length typed array to the PDF parser.
       const pdfData =
-        await pdf(dataBuffer);
+        await pdf(Uint8Array.from(dataBuffer));
 
       const text =
-        pdfData.text.trim();
+        pdfData.text.replace(/\r\n?/g, "\n").trim();
 
       if (!text) {
         return res.status(400).json({
@@ -170,23 +171,6 @@ router.post(
           error:
             "Could not extract text from PDF"
         });
-      }
-
-      const chunks = [];
-
-      const chunkSize = 1000;
-
-      for (
-        let i = 0;
-        i < text.length;
-        i += chunkSize
-      ) {
-        chunks.push(
-          text.substring(
-            i,
-            i + chunkSize
-          )
-        );
       }
 
       const result =
@@ -198,7 +182,7 @@ router.post(
             sourceName:
               req.file.originalname,
             sourceHash,
-            chunks
+            content: text
           }
         );
 

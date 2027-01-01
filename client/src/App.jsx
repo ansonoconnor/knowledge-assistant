@@ -161,8 +161,8 @@ function App() {
               const stillExists =
                 data.documents.find(
                   (document) =>
-                    document.title ===
-                    currentDocument.title
+                    document.id ===
+                    currentDocument.id
                 );
 
               if (stillExists) {

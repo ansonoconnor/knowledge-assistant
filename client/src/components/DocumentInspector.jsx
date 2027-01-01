@@ -90,6 +90,11 @@ function DocumentInspector({
           </div>
 
           <div>
+            <span>Indexed Version</span>
+            <strong title={document.versionId}>{document.versionId?.slice(0, 8)}</strong>
+          </div>
+
+          <div>
             <span>Revision</span>
             <strong>{document.revision}</strong>
           </div>

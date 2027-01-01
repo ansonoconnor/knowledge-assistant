@@ -104,9 +104,9 @@ function KnowledgeLibrary({
 
               {docs.map((doc) => (
                 <div
-                  key={doc.title}
+                  key={doc.id}
                   className={`library-item ${
-                    selectedDocument?.title === doc.title ? "selected" : ""
+                    selectedDocument?.id === doc.id ? "selected" : ""
                   }`}
                   onClick={() => onSelectDocument(doc)}
                 >

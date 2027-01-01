@@ -175,263 +175,84 @@ test(
   }
 );
 
-test(
-  "Authorized insertion preserves organization provenance",
-  async () => {
-    const titleA =
-      `INSERT_A_SENTINEL_${fixture.runId}`;
+async function beginDocument(client, organizationId, title) {
+  const { data, error } = await client.rpc("begin_knowledge_ingestion", {
+    target_organization_id: organizationId,
+    target_source_name: `${title}.pdf`,
+    target_source_hash: title,
+    target_content: `Content for ${title}`
+  }).single();
+  assert.equal(error, null, error?.message);
+  return data;
+}
 
-    const titleB =
-      `INSERT_B_SENTINEL_${fixture.runId}`;
+function writeChunk(client, version) {
+  return client.rpc("write_knowledge_chunk", {
+    target_version_id: version.document_id,
+    target_attempt_id: version.attempt_id,
+    target_chunk_index: 0,
+    target_embedding: fixture.embeddings.a
+  });
+}
 
-    async function beginDocument(
-      client,
-      organizationId,
-      title
-    ) {
-      const {
-        data,
-        error
-      } = await client
-        .rpc(
-          "begin_knowledge_ingestion",
-          {
-            target_organization_id:
-              organizationId,
-            target_source_name:
-              `${title}.pdf`,
-            target_source_hash:
-              title,
-            target_expected_chunk_count: 1
-          }
-        )
-        .single();
+async function cleanupImports(versions) {
+  const { error } = await fixture.admin.from("knowledge_logical_documents").delete()
+    .in("id", versions.map((version) => version.logical_document_id));
+  assert.equal(error, null, error?.message);
+}
 
-      assert.equal(
-        error,
-        null,
-        error?.message
-      );
+test("Authorized insertion preserves organization provenance", async (t) => {
+  const imports = [];
+  t.after(() => cleanupImports(imports));
+  for (const label of ["a", "b"]) {
+    const client = fixture.users[label].client;
+    const organization = fixture.organizations[label];
+    const title = `INSERT_${label}_SENTINEL_${fixture.runId}`;
+    const version = await beginDocument(client, organization, title);
+    imports.push(version);
+    const { data: inserted, error } = await writeChunk(client, version);
+    assert.equal(error, null, error?.message);
+    assert.equal(inserted, true);
 
-      return data.document_id;
-    }
-
-    const documentA =
-      await beginDocument(
-        fixture.users.a.client,
-        fixture.organizations.a,
-        titleA
-      );
-
-    const documentB =
-      await beginDocument(
-        fixture.users.b.client,
-        fixture.organizations.b,
-        titleB
-      );
-
-    const {
-      data: insertedA,
-      error: errorA
-    } = await fixture.users.a.client
-      .from("knowledge_chunks")
-      .insert({
-        title: titleA,
-        chunk_text:
-          "Inserted by User A",
-        organization_id:
-          fixture.organizations.a,
-        document_id:
-          documentA,
-        chunk_index: 0
-      })
-      .select(
-        "title, organization_id"
-      )
-      .single();
-
-    const {
-      data: insertedB,
-      error: errorB
-    } = await fixture.users.b.client
-      .from("knowledge_chunks")
-      .insert({
-        title: titleB,
-        chunk_text:
-          "Inserted by User B",
-        organization_id:
-          fixture.organizations.b,
-        document_id:
-          documentB,
-        chunk_index: 0
-      })
-      .select(
-        "title, organization_id"
-      )
-      .single();
-
-    assert.equal(
-      errorA,
-      null,
-      errorA?.message
-    );
-
-    assert.equal(
-      errorB,
-      null,
-      errorB?.message
-    );
-
-    assert.deepEqual(
-      insertedA,
-      {
-        title: titleA,
-        organization_id:
-          fixture.organizations.a
-      }
-    );
-
-    assert.deepEqual(
-      insertedB,
-      {
-        title: titleB,
-        organization_id:
-          fixture.organizations.b
-      }
-    );
-
-    await fixture.admin
-      .from("knowledge_documents")
-      .delete()
-      .in(
-        "id",
-        [
-          documentA,
-          documentB
-        ]
-      );
+    const query = (reader) => reader.from("knowledge_chunks")
+      .select("title, organization_id, chunk_text")
+      .eq("document_id", version.document_id);
+    const { data: privateRows, error: privateError } = await query(client);
+    assert.equal(privateError, null, privateError?.message);
+    assert.deepEqual(privateRows, []);
+    const { data: rows, error: adminError } = await query(fixture.admin);
+    assert.equal(adminError, null, adminError?.message);
+    assert.deepEqual(rows, [{
+      title: `${title}.pdf - Part 1`,
+      organization_id: organization,
+      chunk_text: `Content for ${title}`
+    }]);
   }
-);
+});
 
-test(
-  "Cross-organization insertion is denied in both directions",
-  async () => {
-    const titleA =
-      `CROSS_A_TO_B_${fixture.runId}`;
+test("Cross-organization insertion is denied in both directions", async (t) => {
+  const imports = [];
+  t.after(() => cleanupImports(imports));
+  for (const [owner, other] of [["a", "b"], ["b", "a"]]) {
+    const title = `CROSS_${owner}_SENTINEL_${fixture.runId}`;
+    const version = await beginDocument(fixture.users[owner].client, fixture.organizations[owner], title);
+    imports.push(version);
+    const client = fixture.users[other].client;
+    const { error } = await writeChunk(client, version);
+    assert.equal(error?.code, "42501");
 
-    const titleB =
-      `CROSS_B_TO_A_${fixture.runId}`;
-
-    async function beginDocument(
-      client,
-      organizationId,
+    const { error: directError } = await client.from("knowledge_chunks").insert({
+      document_id: version.document_id,
+      organization_id: fixture.organizations[owner],
+      chunk_index: 0,
+      chunk_text: title,
       title
-    ) {
-      const {
-        data,
-        error
-      } = await client
-        .rpc(
-          "begin_knowledge_ingestion",
-          {
-            target_organization_id:
-              organizationId,
-            target_source_name:
-              `${title}.pdf`,
-            target_source_hash:
-              title,
-            target_expected_chunk_count: 1
-          }
-        )
-        .single();
+    });
+    assert.equal(directError?.code, "42501");
 
-      assert.equal(
-        error,
-        null,
-        error?.message
-      );
-
-      return data.document_id;
-    }
-
-    const documentA =
-      await beginDocument(
-        fixture.users.a.client,
-        fixture.organizations.a,
-        titleA
-      );
-
-    const documentB =
-      await beginDocument(
-        fixture.users.b.client,
-        fixture.organizations.b,
-        titleB
-      );
-
-    const {
-      error: errorA
-    } = await fixture.users.a.client
-      .from("knowledge_chunks")
-      .insert({
-        title: titleA,
-        chunk_text:
-          "User A attempted Organization B insertion",
-        organization_id:
-          fixture.organizations.b,
-        document_id:
-          documentB,
-        chunk_index: 0
-      });
-
-    const {
-      error: errorB
-    } = await fixture.users.b.client
-      .from("knowledge_chunks")
-      .insert({
-        title: titleB,
-        chunk_text:
-          "User B attempted Organization A insertion",
-        organization_id:
-          fixture.organizations.a,
-        document_id:
-          documentA,
-        chunk_index: 0
-      });
-
-    assert.notEqual(errorA, null);
-    assert.notEqual(errorB, null);
-
-    const {
-      data,
-      error
-    } = await fixture.admin
-      .from("knowledge_chunks")
-      .select("title")
-      .in(
-        "title",
-        [
-          titleA,
-          titleB
-        ]
-      );
-
-    assert.equal(
-      error,
-      null,
-      error?.message
-    );
-
+    const { data, error: adminError } = await fixture.admin.from("knowledge_chunks")
+      .select("id").eq("document_id", version.document_id);
+    assert.equal(adminError, null, adminError?.message);
     assert.deepEqual(data, []);
-
-    await fixture.admin
-      .from("knowledge_documents")
-      .delete()
-      .in(
-        "id",
-        [
-          documentA,
-          documentB
-        ]
-      );
   }
-);
+});

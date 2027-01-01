@@ -1004,3 +1004,35 @@ Austin, Texas
 **LinkedIn:** [www.linkedin.com/in/ansonoconnor](http://www.linkedin.com/in/ansonoconnor)
 
 **Website:** [www.synapseflowsystems.com](http://www.synapseflowsystems.com)
+
+## Document versioning foundation (Slice 3)
+
+The library and ASK follow a logical document's current indexed version. Migration
+004 preserves existing artifact UUIDs as version IDs and adds a distinct logical ID.
+A version stores a canonical text snapshot and its SHA-256 hash. The PDF byte hash
+continues to deduplicate uploads within an organization. Evidence identifies the
+logical document, exact version and supporting chunks. The Inspector opens an
+exact match from the current library; older citations keep their excerpts and
+version reference without opening the replacement edition.
+
+A completed first PDF import is still visible to members. It creates a standalone
+logical document, even if an older upload has the same filename. Indexing a
+successor cannot make it current. Slice 3 has no user-facing revision creation,
+publication, approval, scheduling or history browsing. The integration tests
+switch the current pointer with fixture authority only.
+
+Migration 004 preserves the existing chunk IDs and vectors. Previously complete
+artifacts stay available as reconstructed legacy snapshots; this is not an approval
+record and does not recover original PDF bytes. Existing artifact groups are not
+merged or rearranged. Previously incomplete PDFs stay private and can be retried
+with the original file. On their first retry, positions that match the canonical
+text are reused, while mismatching positions are rebuilt.
+
+The regression runner applies migrations 001–003, seeds a populated upgrade
+fixture, applies 004, then checks access, version provenance and ingestion recovery.
+For any future rollout, first inventory live migrations and privileges, pause
+uploads, and back up the database. Rehearse the populated upgrade against staging.
+Migration 004 replaces ingestion RPC signatures and extends retrieval results, so
+coordinate the database and API changes before reopening traffic. Preserve the
+backup for rollback; reverting application code alone does not restore the old
+database contract.
