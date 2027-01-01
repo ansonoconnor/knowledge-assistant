@@ -21,14 +21,6 @@ function EvidencePanel({
   const evidenceDocuments = evidence?.documents || [];
   const evidenceSummary = evidence?.summary || null;
 
-  function openDocument(title) {
-    const document = documents.find((doc) => doc.title === title);
-
-    if (document && onSelectDocument) {
-      onSelectDocument(document);
-    }
-  }
-
   return (
     <section className="card evidence-section">
       <div className="card-header">
@@ -72,62 +64,74 @@ function EvidencePanel({
       )}
 
       <div className="evidence-list">
-        {evidenceDocuments.map((doc) => (
-          <article key={doc.title} className="evidence-card">
-            <div className="evidence-card-header">
-              <div>
-                <div className="document-label">
-                  Source Document
-                </div>
-
-                <button
-                  type="button"
-                  className="document-link"
-                  onClick={() => openDocument(doc.title)}
-                >
-                  📄 {displayDocumentTitle(doc.title)}
-                </button>
-              </div>
-
-              <div className="relevance-badge">
-                <span>Relevance</span>
-                <strong>
-                  {doc.highestSimilarity?.toFixed(3)}
-                </strong>
-              </div>
-            </div>
-
-            <div className="evidence-meta">
-              <div>
-                <span>Supporting Sections</span>
-                <strong>{doc.supportingSections}</strong>
-              </div>
-            </div>
-
-            <div className="excerpt-group">
-              <h4>Supporting Evidence</h4>
-
-              {doc.excerpts.map((excerpt, index) => (
-                <div key={index} className="excerpt-card">
-                  <div className="excerpt-label">
-                    Supporting Excerpt
+        {evidenceDocuments.map((doc) => {
+          const exactDocument = documents.find((document) =>
+            document.id === doc.documentId && document.versionId === doc.versionId
+          );
+          return (
+            <article key={doc.versionId} className="evidence-card">
+              <div className="evidence-card-header">
+                <div>
+                  <div className="document-label">
+                    Source Document
                   </div>
 
-                  <p>
-                    {excerpt.text.length > 300
-                      ? `${excerpt.text.substring(0, 300)}...`
-                      : excerpt.text}
-                  </p>
-
-                  <div className="excerpt-footer">
-                    Section Similarity:{" "}
-                    {excerpt.similarity?.toFixed(3)}
+                  {exactDocument ? (
+                    <button
+                      type="button"
+                      className="document-link"
+                      onClick={() => onSelectDocument?.(exactDocument)}
+                    >
+                      {displayDocumentTitle(doc.title)}
+                    </button>
+                  ) : (
+                    <span>{displayDocumentTitle(doc.title)} (cited version)</span>
+                  )}
+                  <div className="document-label" title={doc.versionId}>
+                    Version {doc.versionId?.slice(0, 8)}
                   </div>
                 </div>
-              ))}
-            </div>
-          </article>
-        ))}
+
+                <div className="relevance-badge">
+                  <span>Relevance</span>
+                  <strong>
+                    {doc.highestSimilarity?.toFixed(3)}
+                  </strong>
+                </div>
+              </div>
+
+              <div className="evidence-meta">
+                <div>
+                  <span>Supporting Sections</span>
+                  <strong>{doc.supportingSections}</strong>
+                </div>
+              </div>
+
+              <div className="excerpt-group">
+                <h4>Supporting Evidence</h4>
+
+                {doc.excerpts.map((excerpt, index) => (
+                  <div key={index} className="excerpt-card">
+                    <div className="excerpt-label">
+                      Supporting Excerpt
+                    </div>
+
+                    <p>
+                      {excerpt.text.length > 300
+                        ? `${excerpt.text.substring(0, 300)}...`
+                        : excerpt.text}
+                    </p>
+
+                    <div className="excerpt-footer">
+                      Section Similarity:{" "}
+                      {excerpt.similarity?.toFixed(3)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </article>
+          );
+        })}
       </div>
     </section>
   );

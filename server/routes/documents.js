@@ -11,7 +11,7 @@
  * and the explicit organization predicate constrain the returned knowledge.
  *
  * Availability:
- * Only chunks belonging to a database-verified complete document are exposed
+ * Only chunks belonging to a current, database-verified complete version are exposed
  * through the organizational document library.
  ******************************************************************************/
 
@@ -41,68 +41,26 @@ router.get(
   requireAuthenticatedUser,
   async (req, res) => {
     try {
-      const { data, error } =
-        await req.supabase
-        .from("knowledge_chunks")
-        .select(
-            `
-              id,
-              title,
-              chunk_text,
-              chunk_index,
-              document_id,
-              document:knowledge_documents!inner(
-                id,
-                source_name,
-                status
-              )
-            `
-        )
-        .eq(
-          "organization_id",
-          req.organizationId
-        )
-          .eq(
-            "document.status",
-            "complete"
-          )
-          .order(
-            "document_id",
-            { ascending: true }
-          )
-          .order(
-            "chunk_index",
-            { ascending: true }
-          );
+      const { data, error } = await req.supabase
+        .from("knowledge_documents")
+        .select(`
+          id, logical_document_id, source_name, provenance, canonical_content,
+          chunks:knowledge_chunks!knowledge_chunks_document_id_fkey(id, title, chunk_text, chunk_index)
+        `)
+        .eq("organization_id", req.organizationId)
+        .eq("status", "complete");
 
-      if (error) {
-        throw error;
-      }
+      if (error) throw error;
 
-      const groupedDocuments = {};
-
-      data.forEach((row) => {
-        const documentId =
-          row.document_id;
-
-        const documentTitle =
-          row.document.source_name;
-
-        if (!groupedDocuments[documentId]) {
-          groupedDocuments[documentId] = {
-            id: documentId,
-            title: documentTitle,
-            chunks: []
-          };
-        }
-
-        groupedDocuments[documentId].chunks.push(row);
-      });
-
-      const documents = Object.values(groupedDocuments).map((document) => {
-        const combinedText = document.chunks
-          .map((chunk) => chunk.chunk_text || "")
-          .join("\n\n");
+      const documents = data.map((version) => {
+        const document = {
+          id: version.logical_document_id,
+          versionId: version.id,
+          title: version.source_name,
+          provenance: version.provenance,
+          chunks: version.chunks.sort((a, b) => a.chunk_index - b.chunk_index)
+        };
+        const combinedText = version.canonical_content;
 
         const metadata = extractDocumentMetadata({
           title: document.title,
@@ -112,6 +70,8 @@ router.get(
 
         return {
           id: document.id,
+          versionId: document.versionId,
+          provenance: document.provenance,
           title: document.title,
 
           chunks: document.chunks.length,

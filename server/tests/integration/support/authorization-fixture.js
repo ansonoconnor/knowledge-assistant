@@ -141,95 +141,50 @@ async function createAuthorizationFixture({
     );
   }
 
-  const documentHashes = {
-    a: `${prefix}_A_DOCUMENT_${runId}`,
-    b: `${prefix}_B_DOCUMENT_${runId}`
-  };
+  const documents = {};
+  for (const label of ["a", "b"]) {
+    const organizationId = organizations[label];
+    const { data: parent, error: parentError } = await admin
+      .from("knowledge_logical_documents")
+      .insert({ organization_id: organizationId, title: `${titles[label]}.pdf` })
+      .select("id")
+      .single();
+    assert.equal(parentError, null, parentError?.message);
 
-  const {
-    data: documentRows,
-    error: documentError
-  } = await admin
-    .from("knowledge_documents")
-    .insert([
-      {
-        organization_id:
-          organizations.a,
-        source_name:
-          `${titles.a}.pdf`,
-        source_hash:
-          documentHashes.a,
+    const { data: version, error: versionError } = await admin
+      .from("knowledge_documents")
+      .insert({
+        organization_id: organizationId,
+        logical_document_id: parent.id,
+        source_name: `${titles[label]}.pdf`,
+        source_hash: `${prefix}_${label}_DOCUMENT_${runId}`,
+        canonical_content: knowledge[label],
+        content_format: "text",
+        provenance: "pdf_import",
         status: "complete",
         expected_chunk_count: 1,
         persisted_chunk_count: 1,
-        completed_at:
-          new Date().toISOString()
-      },
-      {
-        organization_id:
-          organizations.b,
-        source_name:
-          `${titles.b}.pdf`,
-        source_hash:
-          documentHashes.b,
-        status: "complete",
-        expected_chunk_count: 1,
-        persisted_chunk_count: 1,
-        completed_at:
-          new Date().toISOString()
-      }
-    ])
-    .select(
-      "id, organization_id"
-    );
+        completed_at: new Date().toISOString()
+      })
+      .select("id, logical_document_id, organization_id")
+      .single();
+    assert.equal(versionError, null, versionError?.message);
 
-  assert.equal(
-    documentError,
-    null,
-    documentError?.message
-  );
+    const { error: chunkError } = await admin.from("knowledge_chunks").insert({
+      title: titles[label],
+      chunk_text: knowledge[label],
+      organization_id: organizationId,
+      document_id: version.id,
+      chunk_index: 0,
+      embedding: embeddings[label]
+    });
+    assert.equal(chunkError, null, chunkError?.message);
 
-  const documents = {
-    a: documentRows.find(
-      (row) =>
-        row.organization_id ===
-        organizations.a
-    ),
-    b: documentRows.find(
-      (row) =>
-        row.organization_id ===
-        organizations.b
-    )
-  };
-
-  const {
-    error: chunkError
-  } = await admin
-    .from("knowledge_chunks")
-    .insert([
-      {
-        title: titles.a,
-        chunk_text: knowledge.a,
-        organization_id: organizations.a,
-        document_id: documents.a.id,
-        chunk_index: 0,
-        embedding: embeddings.a
-      },
-      {
-        title: titles.b,
-        chunk_text: knowledge.b,
-        organization_id: organizations.b,
-        document_id: documents.b.id,
-        chunk_index: 0,
-        embedding: embeddings.b
-      }
-    ]);
-
-  assert.equal(
-    chunkError,
-    null,
-    chunkError?.message
-  );
+    const { error: activationError } = await admin.from("knowledge_logical_documents")
+      .update({ current_version_id: version.id }).eq("id", parent.id);
+    assert.equal(activationError, null, activationError?.message);
+    documents[label] = version;
+  }
 
   async function retrieve(
     client,
@@ -256,15 +211,10 @@ async function createAuthorizationFixture({
   }
 
   async function cleanup() {
-    await admin
-      .from("knowledge_documents")
-      .delete()
-      .in(
-        "id",
-        Object.values(documents).map(
-          (document) => document.id
-        )
-      );
+    const { error } = await admin.from("knowledge_logical_documents").delete().in(
+      "id", Object.values(documents).map((document) => document.logical_document_id)
+    );
+    assert.equal(error, null, error?.message);
 
     for (const user of Object.values(users)) {
       await admin.auth.admin.deleteUser(

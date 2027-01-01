@@ -50,20 +50,23 @@ before(async () => {
     "recovery-" + fixture.runId;
 
   chunks = [
-    "RECOVERY_CHUNK_0_" + fixture.runId,
-    "RECOVERY_CHUNK_1_" + fixture.runId,
-    "RECOVERY_CHUNK_2_" + fixture.runId,
-    "RECOVERY_CHUNK_3_" + fixture.runId
+    ("RECOVERY_CHUNK_0_" + fixture.runId).padEnd(1000, " "),
+    ("RECOVERY_CHUNK_1_" + fixture.runId).padEnd(1000, " "),
+    ("RECOVERY_CHUNK_2_" + fixture.runId).padEnd(1000, " "),
+    ("RECOVERY_CHUNK_3_" + fixture.runId).padEnd(1000, " ")
   ];
 });
 
 after(async () => {
   await application.stop();
 
-  await fixture.admin
-    .from("knowledge_documents")
-    .delete()
-    .eq("source_hash", sourceHash);
+  const { data: version } = await fixture.admin.from("knowledge_documents")
+    .select("logical_document_id").eq("source_hash", sourceHash).maybeSingle();
+  if (version) {
+    const { error } = await fixture.admin.from("knowledge_logical_documents")
+      .delete().eq("id", version.logical_document_id);
+    assert.equal(error, null, error?.message);
+  }
 
   await fixture.cleanup();
 });
@@ -186,7 +189,7 @@ test(
             fixture.organizations.a,
           sourceName,
           sourceHash,
-          chunks,
+          content: chunks.join(""),
           failAfterChunk: 2
         }
       ),
@@ -322,13 +325,13 @@ test(
 
     for (const chunk of chunks) {
       assert.equal(
-        failedEvidence.includes(chunk),
+        failedEvidence.includes(chunk.trimEnd()),
         false
       );
 
       assert.equal(
         answerWhileFailed.body.answer
-          .includes(chunk),
+          .includes(chunk.trimEnd()),
         false
       );
     }
@@ -355,8 +358,8 @@ test(
     } = await fixture.users.a.client.rpc(
       "complete_knowledge_ingestion",
       {
-        target_document_id:
-          failedDocument.id
+        target_version_id: failedDocument.id,
+        target_attempt_id: fixture.users.a.id
       }
     );
 
@@ -381,8 +384,7 @@ test(
           sourceName,
         target_source_hash:
           sourceHash,
-        target_expected_chunk_count:
-          chunks.length
+        target_content: chunks.join("")
       }
     );
 
@@ -399,7 +401,7 @@ test(
             fixture.organizations.a,
           sourceName,
           sourceHash,
-          chunks
+          content: chunks.join("")
         }
       );
 
@@ -533,14 +535,14 @@ test(
 
     assert.equal(
       completedEvidence.includes(
-        chunks[0]
+        chunks[0].trimEnd()
       ),
       true
     );
 
     assert.equal(
       answerAfterRetry.body.answer
-        .includes(chunks[0]),
+        .includes(chunks[0].trimEnd()),
       true
     );
 
@@ -552,7 +554,7 @@ test(
             fixture.organizations.a,
           sourceName,
           sourceHash,
-          chunks
+          content: chunks.join("")
         }
       );
 
@@ -561,6 +563,8 @@ test(
       {
         documentId:
           completedDocument.id,
+        versionId: completedDocument.id,
+        logicalDocumentId: retryResult.logicalDocumentId,
         status: "complete",
         expectedChunkCount: 4,
         persistedChunkCount: 4,
